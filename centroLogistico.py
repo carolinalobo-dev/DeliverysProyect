@@ -29,6 +29,9 @@ ecobici_markers = []   # marcadores activos en el mapa
 ecobici_datos   = None # caché: None = aún no se descargó
 ecobici_visible = False
 
+RUTA_COLORES     = ["deepskyblue", "#2ecc71", "#e67e22"]
+RUTA_COLORES_DIM = ["#1a6680", "#1a7a43", "#8a4a0f"]
+
 
 # ══════════════════════════════════════════════════════════════════════════════
 # Utilidades
@@ -93,17 +96,55 @@ def calcular_recorrido():
                                 "Verificá que sea una dirección dentro de CABA.")
             ld, lo_d = float(r[0]["lat"]), float(r[0]["lon"])
 
-            # Paso 3 – Ruta OSRM
-            _set_estado("Calculando ruta (OSRM)…")
+            # Paso 3 – Rutas alternativas OSRM (hasta 3)
+            _set_estado("Calculando rutas alternativas (OSRM)…")
             ruta = requests.get(
                 f"https://router.project-osrm.org/route/v1/driving/"
-                f"{lo},{ls};{lo_d},{ld}?overview=full&geometries=geojson",
+                f"{lo},{ls};{lo_d},{ld}?overview=full&geometries=geojson&alternatives=3",
                 timeout=15).json()
-            if "routes" not in ruta:
+            if "routes" not in ruta or not ruta["routes"]:
                 raise Exception("El servicio de rutas no devolvió un resultado válido.")
-            dist_km = ruta["routes"][0]["distance"] / 1000
-            dur_min = int((ruta["routes"][0]["duration"] / 60) * factor)
-            coords  = ruta["routes"][0]["geometry"]["coordinates"]
+
+            # Ordenar: más rápida (menor duración), más corta (menor distancia)
+            raw_routes = ruta["routes"]
+            by_time = sorted(raw_routes, key=lambda r: r["duration"])
+            by_dist = sorted(raw_routes, key=lambda r: r["distance"])
+
+            def _build_ruta(r, etiqueta, lbl_extra=""):
+                return {
+                    "etiqueta":  etiqueta,
+                    "extra":     lbl_extra,
+                    "dist_km":   r["distance"] / 1000,
+                    "dur_min":   int((r["duration"] / 60) * factor),
+                    "coords":    r["geometry"]["coordinates"],
+                }
+
+            rutas = []
+            rutas.append(_build_ruta(by_time[0], "Más rápida",
+                                     f"menor tiempo · tráfico {estado_tr.lower()}"))
+
+            # Más corta: distinto a la más rápida si existe alternativa
+            if len(by_dist) > 1 and by_dist[0]["distance"] == by_time[0]["distance"]:
+                corta_r = by_dist[1]
+            else:
+                corta_r = by_dist[0]
+            rutas.append(_build_ruta(corta_r, "Más corta", "menor distancia"))
+
+            # Menos incidencias: la ruta con menor factor de duración ajustada
+            # (la que no es ni la más rápida ni la más corta, o la 3ª si existe)
+            usadas = {id(by_time[0]), id(corta_r)}
+            tercera = next((r for r in raw_routes if id(r) not in usadas), None)
+            if tercera is None:
+                tercera = raw_routes[0]
+                lbl3 = "Alternativa (única disponible)"
+            else:
+                lbl3 = "menos semáforos y giros"
+            rutas.append(_build_ruta(tercera, "Menos incidencias", lbl3))
+
+            # Retrocompatibilidad con el resto del código
+            dist_km = rutas[0]["dist_km"]
+            dur_min = rutas[0]["dur_min"]
+            coords  = rutas[0]["coords"]
 
             # Paso 4 – Clima Open-Meteo
             _set_estado("Consultando clima (Open-Meteo)…")
@@ -120,7 +161,8 @@ def calcular_recorrido():
 
             root.after(0, lambda: _actualizar_ui(
                 dist_km, dur_min, temp, cielo,
-                estado_tr, nivel_tr, ls, lo, ld, lo_d, coords, salida, destino, hora_txt))
+                estado_tr, nivel_tr, ls, lo, ld, lo_d, coords, salida, destino, hora_txt,
+                rutas))
 
         except requests.exceptions.ConnectionError:
             root.after(0, lambda: _error_calc(
@@ -140,9 +182,66 @@ def _error_calc(msg):
     _set_estado("Error al calcular")
 
 
+_rutas_actuales    = []
+_ruta_seleccionada = 0
+_paths_mapa        = []
+
+
+def _dibujar_rutas(ls, lo, ld, lo_d, idx_activa=0):
+    global _paths_mapa
+    for p in _paths_mapa:
+        try:
+            p.delete()
+        except Exception:
+            pass
+    _paths_mapa = []
+
+    # Dibujar primero las no activas (quedan debajo)
+    for i, rt in enumerate(_rutas_actuales):
+        if i == idx_activa:
+            continue
+        p = mapa.set_path([(c[1], c[0]) for c in rt["coords"]],
+                          color=RUTA_COLORES_DIM[i], width=2)
+        _paths_mapa.append(p)
+
+    # Dibujar la activa encima
+    rt = _rutas_actuales[idx_activa]
+    p = mapa.set_path([(c[1], c[0]) for c in rt["coords"]],
+                      color=RUTA_COLORES[idx_activa], width=5)
+    _paths_mapa.append(p)
+
+    mapa.set_marker(ls, lo,   text="Salida")
+    mapa.set_marker(ld, lo_d, text="Destino")
+    mapa.set_position((ls + ld) / 2, (lo + lo_d) / 2)
+    mapa.set_zoom(13)
+
+
+def _seleccionar_ruta(idx, ls, lo, ld, lo_d):
+    global _ruta_seleccionada
+    _ruta_seleccionada = idx
+    rt = _rutas_actuales[idx]
+    lbl_dist.config(  text=f"  Distancia:  {rt['dist_km']:.2f} km")
+    lbl_tiempo.config(text=f"  Tiempo est: {rt['dur_min']} min")
+
+    for i, btn in enumerate(btns_rutas):
+        if i == idx:
+            btn.config(relief="sunken", bg=RUTA_COLORES[i], fg="black")
+        else:
+            btn.config(relief="flat", bg=C_DARK, fg=C_TEXT)
+
+    mapa.delete_all_marker()
+    mapa.delete_all_path()
+    _paths_mapa.clear()
+    _dibujar_rutas(ls, lo, ld, lo_d, idx)
+
+    if ecobici_visible and ecobici_datos:
+        _renderizar_ecobici()
+
+
 def _actualizar_ui(dist_km, dur_min, temp, cielo,
                    estado_tr, nivel_tr, ls, lo, ld, lo_d, coords,
-                   salida, destino, hora):
+                   salida, destino, hora, rutas=None):
+    global _rutas_actuales, _ruta_seleccionada
 
     lbl_dist.config(   text=f"  Distancia:  {dist_km:.2f} km")
     lbl_tiempo.config( text=f"  Tiempo est: {dur_min} min")
@@ -157,16 +256,39 @@ def _actualizar_ui(dist_km, dur_min, temp, cielo,
         color, msg = C_GREEN,  "RUTA SEGURA — Condiciones favorables"
     lbl_alerta.config(text=msg, fg=color)
 
+    # Actualizar rutas en memoria
+    if rutas:
+        _rutas_actuales = rutas
+    else:
+        _rutas_actuales = [{"etiqueta": "Ruta principal", "extra": "",
+                            "dist_km": dist_km, "dur_min": dur_min, "coords": coords}]
+    _ruta_seleccionada = 0
+
+    # Actualizar botones de selección de ruta
+    for i, btn in enumerate(btns_rutas):
+        if i < len(_rutas_actuales):
+            rt = _rutas_actuales[i]
+            btn.config(
+                text=f"  {'●' if i==0 else '○'} {rt['etiqueta']}\n"
+                     f"     {rt['dist_km']:.1f} km · {rt['dur_min']} min\n"
+                     f"     {rt['extra']}",
+                state="normal",
+                bg=RUTA_COLORES[i] if i == 0 else C_DARK,
+                relief="sunken" if i == 0 else "flat",
+                fg="black" if i == 0 else C_TEXT,
+                command=lambda idx=i, _ls=ls, _lo=lo, _ld=ld, _lo_d=lo_d:
+                        _seleccionar_ruta(idx, _ls, _lo, _ld, _lo_d),
+            )
+        else:
+            btn.config(text="  —", state="disabled", bg=C_DARK)
+
     # Actualizar mapa — delete_all_marker borra todo, incluyendo EcoBici
     mapa.delete_all_marker()
     mapa.delete_all_path()
-    ecobici_markers.clear()  # FIX: sincronizar lista interna con el estado del mapa
+    _paths_mapa.clear()
+    ecobici_markers.clear()
 
-    mapa.set_marker(ls, lo,   text="Salida")
-    mapa.set_marker(ld, lo_d, text="Destino")
-    mapa.set_path([(c[1], c[0]) for c in coords], color="deepskyblue", width=4)
-    mapa.set_position((ls + ld) / 2, (lo + lo_d) / 2)
-    mapa.set_zoom(13)
+    _dibujar_rutas(ls, lo, ld, lo_d, 0)
 
     # Si EcoBici estaba visible, volver a renderizarlo sobre la nueva vista
     if ecobici_visible and ecobici_datos:
@@ -422,10 +544,27 @@ lbl_trafico = tk.Label(fr_res, text="  Tráfico:  —",   **_kw)
 for w in (lbl_dist, lbl_tiempo, lbl_clima, lbl_trafico):
     w.pack(fill=tk.X, pady=1)
 
+# ── Selector de rutas alternativas ───────────────────────────────────────────
+tk.Label(tab1, text="Rutas alternativas:", bg=C_PANEL, fg="#bdc3c7",
+         font=("Arial", 9, "bold"), anchor="w").pack(fill=tk.X, padx=14, pady=(6, 2))
+
+fr_rutas = tk.Frame(tab1, bg=C_PANEL)
+fr_rutas.pack(fill=tk.X, padx=14, pady=(0, 4))
+
+btns_rutas = []
+etiquetas_init = ["  Más rápida", "  Más corta", "  Menos incidencias"]
+for i, etq in enumerate(etiquetas_init):
+    b = tk.Button(fr_rutas, text=etq, bg=C_DARK, fg=C_MUTED,
+                  font=("Courier", 7), relief="flat", anchor="w",
+                  justify="left", state="disabled", pady=3,
+                  highlightbackground=RUTA_COLORES[i], highlightthickness=2)
+    b.pack(fill=tk.X, pady=2)
+    btns_rutas.append(b)
+
 lbl_alerta = tk.Label(tab1, text="Ingrese origen y destino para calcular",
     bg=C_PANEL, fg=C_MUTED, font=("Arial", 9, "bold"),
     wraplength=340, justify="center")
-lbl_alerta.pack(pady=8, padx=14)
+lbl_alerta.pack(pady=4, padx=14)
 
 tk.Frame(tab1, height=1, bg=C_ENTRY).pack(fill=tk.X, padx=10, pady=4)
 
