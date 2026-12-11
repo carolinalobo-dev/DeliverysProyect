@@ -1,0 +1,85 @@
+<!DOCTYPE html><html lang="es"><head><title>Despacho Logístico CABA — App de escritorio</title><meta name="viewport" content="width=device-width, initial-scale=1"><meta property="og:title" content="Despacho Logístico CABA — App de escritorio"><meta charset="UTF-8">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{width:1440px;min-height:900px;overflow-x:hidden;background:linear-gradient(135deg,#0f1a26,#1e2a3a);display:grid;place-items:center;font-family:Arial,sans-serif}
+.win{width:1340px;height:820px;background:#1e2a3a;border-radius:10px;overflow:hidden;box-shadow:0 40px 90px -20px #000;display:flex;flex-direction:column;border:1px solid #33465a}
+.tb{height:34px;background:#f3f3f3;display:flex;align-items:center;padding:0 12px;font-size:13px;color:#222;gap:10px}
+.tb .ico{width:16px;height:16px;background:#16a085;border-radius:3px}
+.tb .ctl{margin-left:auto;display:flex;gap:26px;font-size:14px;color:#444}
+.body{flex:1;display:flex;min-height:0}
+.izq{width:380px;background:#2c3e50;color:#ecf0f1;display:flex;flex-direction:column}
+.izq h1{text-align:center;font-size:17px;margin-top:16px}
+.izq .sub{text-align:center;font-size:11px;color:#7f8c8d;margin-top:2px}
+hr{border:0;height:1px;background:#34495e;margin:10px 12px}
+.tabs{display:flex;margin:0 12px}.tabs span{padding:6px 14px;font-size:12px;background:#1a252f;color:#7f8c8d}.tabs span.on{background:#2c3e50;color:#ecf0f1;border:1px solid #34495e;border-bottom:0}
+.pane{border:1px solid #34495e;margin:0 12px;padding:4px 0 10px;flex:1;display:flex;flex-direction:column}
+label{font-size:12px;font-weight:bold;color:#bdc3c7;padding:8px 14px 3px}
+.in{margin:0 14px;background:#34495e;color:#ecf0f1;font-size:13px;padding:7px 8px}
+.btn{margin:12px 14px 6px;background:#2980b9;color:#fff;font-weight:bold;font-size:13px;text-align:center;padding:9px}
+.res{margin:6px 14px;background:#1a252f;font-family:"Courier New",monospace;font-size:12px;padding:6px 0}
+.res div{padding:3px 8px}
+.ruta{margin:3px 14px;background:#1a252f;font-family:"Courier New",monospace;font-size:10.5px;padding:6px 8px;color:#bdc3c7}
+.alerta{margin:8px 14px;padding:7px;text-align:center;font-size:12px;font-weight:bold;background:#e67e22;color:#fff}
+.hist{margin:2px 14px;background:#1a252f;font-family:"Courier New",monospace;font-size:10.5px;color:#bdc3c7;padding:4px 6px;line-height:1.7}
+.der{flex:1;display:flex;flex-direction:column;min-width:0}
+.ctrl{height:38px;background:#1a252f;display:flex;align-items:center;gap:16px;padding:0 14px;color:#7f8c8d;font-size:11px;font-weight:bold}
+.ctrl .b{background:#16a085;color:#fff;padding:5px 10px;font-weight:bold}
+.ley{margin-left:auto;display:flex;gap:14px}.ley i{display:inline-block;width:10px;height:10px;margin-right:4px;vertical-align:-1px}
+#map{flex:1}
+.estado{height:24px;background:#1a252f;color:#7f8c8d;font-size:11px;display:flex;align-items:center;justify-content:space-between;padding:0 10px}
+.estado span:last-child{color:#3d5166}
+</style></head><body>
+<div class="win">
+  <div class="tb"><span class="ico"></span>Sistema de Monitoreo y Gestión Logística de Despacho Seguro — CABA<span class="ctl"><span>—</span><span>☐</span><span>✕</span></span></div>
+  <div class="body">
+    <div class="izq">
+      <h1>DESPACHO SEGURO</h1><div class="sub">Sistema Logístico · Ciudad de Buenos Aires</div>
+      <hr>
+      <div class="tabs"><span class="on">Planificador</span><span>Alertas GCBA</span></div>
+      <div class="pane">
+        <label>Salida</label><div class="in">Av. Corrientes 1200, CABA</div>
+        <label>Destino</label><div class="in">Av. Cabildo 2200, Belgrano</div>
+        <div class="btn">Calcular Recorrido</div>
+        <div class="res"><div>  Distancia:  9.8 km</div><div>  Tiempo est: 27 min (hora pico)</div><div>  Clima:  22°C · nublado · viento 18 km/h</div><div>  Tráfico:  ALTO (17:00–20:00)</div></div>
+        <label>Rutas alternativas:</label>
+        <div class="ruta" style="border:2px solid deepskyblue">■ Ruta 1 — 9.8 km · 27 min  (recomendada)</div>
+        <div class="ruta" style="border:2px solid #2ecc71">■ Ruta 2 — 10.6 km · 29 min</div>
+        <div class="ruta" style="border:2px solid #e67e22">■ Ruta 3 — 11.9 km · 33 min</div>
+        <div class="alerta">⚠ Corte parcial en Av. Santa Fe al 3000</div>
+        <hr>
+        <label>Historial de despachos:</label>
+        <div class="hist">17:42  Corrientes 1200 → Cabildo 2200<br>16:15  Rivadavia 6300 → Pareja 3120<br>15:03  Córdoba 1230 → Thames 980</div>
+      </div>
+    </div>
+    <div class="der">
+      <div class="ctrl">MAPA EN VIVO <span class="b">Mostrar estaciones EcoBici</span>
+        <span class="ley"><span><i style="background:deepskyblue"></i>Ruta 1</span><span><i style="background:#2ecc71"></i>Ruta 2</span><span><i style="background:#e67e22"></i>Ruta 3</span></span></div>
+      <div id="map"></div>
+      <div class="estado"><span>  Ruta calculada · 3 alternativas · datos actualizados 17:42</span><span>GCBA API  |  OSRM  |  Nominatim  |  Open-Meteo  </span></div>
+    </div>
+  </div>
+</div>
+<script>
+const m=L.map('map',{zoomControl:true,attributionControl:false}).setView([-34.582,-58.425],13);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19}).addTo(m);
+const A=[-34.6037,-58.3842],B=[-34.5605,-58.4565];
+const r1=[A,[-34.6005,-58.3900],[-34.5955,-58.3995],[-34.5890,-58.4110],[-34.5820,-58.4220],[-34.5745,-58.4340],[-34.5672,-58.4450],B];
+const r2=[A,[-34.5990,-58.3860],[-34.5930,-58.3930],[-34.5850,-58.4005],[-34.5770,-58.4120],[-34.5700,-58.4260],[-34.5640,-58.4420],B];
+const r3=[A,[-34.6040,-58.3990],[-34.6000,-58.4150],[-34.5920,-58.4300],[-34.5820,-58.4420],[-34.5720,-58.4520],B];
+[[r3,'#e67e22'],[r2,'#2ecc71'],[r1,'deepskyblue']].forEach(([r,c],i)=>L.polyline(r,{color:c,weight:i==2?7:5,opacity:i==2?.95:.75}).addTo(m));
+L.circleMarker(A,{radius:9,color:'#fff',weight:3,fillColor:'#16a085',fillOpacity:1}).addTo(m);
+L.circleMarker(B,{radius:9,color:'#fff',weight:3,fillColor:'#e74c3c',fillOpacity:1}).addTo(m);
+L.circleMarker([-34.5880,-58.4100],{radius:14,color:'#e67e22',weight:2,fillColor:'#e67e22',fillOpacity:.25}).addTo(m);
+</script>
+<script>
+/* La maqueta está diseñada a 1440x900: se escala para que entre en cualquier pantalla */
+(function(){function ajustar(){var z=Math.min(document.documentElement.clientWidth/1440,1);document.body.style.zoom=z;document.documentElement.style.background=getComputedStyle(document.body).backgroundColor;}
+addEventListener('resize',ajustar);ajustar();})();
+</script>
+<div style="position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:99999;display:flex;gap:12px;align-items:center;flex-wrap:wrap;justify-content:center;max-width:calc(100vw - 24px);padding:10px 16px;border-radius:12px;background:rgba(15,14,20,.92);color:#e9e6f2;font:500 13px/1.4 system-ui,sans-serif;box-shadow:0 10px 30px -8px rgba(0,0,0,.5);zoom:1" id="cartel-demo">
+<span>App de escritorio en Python: esta página muestra su ventana</span>
+<a href="https://github.com/carolinalobo-dev/DeliverysProyect" style="color:#7ee0c3;font-weight:600;text-decoration:none">Ver el código →</a>
+<a href="https://carolinalobo-dev.github.io/#proyectos" style="color:#b9a7ff;font-weight:600;text-decoration:none">Portfolio de Carolina Lobo →</a></div>
+<script>(function(){var c=document.getElementById('cartel-demo');function f(){c.style.zoom=1/Math.min(document.documentElement.clientWidth/1440,1);}addEventListener('resize',f);f();})();</script></body></html>
